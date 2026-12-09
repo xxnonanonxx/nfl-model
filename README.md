@@ -78,6 +78,12 @@ Clear gains for QBs (volume uses the spread and total); for skill players the ga
 play (by snap counts) count as zero, so injuries the model knows about drive part of the error.
 `app_data.json` is now format 2 (adds `projection`, `home_proj`/`away_proj`, QB `rates`).
 
+**2026-12-08: Stat Guru MVP (verified by running it).**
+- `src/statguru` builds per-season SQLite files 1999–2026 plus `current.db` (injuries); the GitHub Action
+  publishes them to the `statguru-data` release (hashed files, `manifest.json` last). Manual run succeeded.
+- Android app in `~/Projects/Android/Stat-Guru` downloads that release; tested on the emulator (see its NOTES.md).
+- Not done yet: NGS on-device fetch, the app's direct-nflverse fallback, a scheduled (not manual) Action run.
+
 ## Next steps
 
 1. Player quality, not just usage: weight missing players by their own EPA/grades

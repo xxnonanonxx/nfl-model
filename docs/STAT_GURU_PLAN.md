@@ -1,6 +1,6 @@
 # Stat Guru: plan
 
-Status: plan only, written 2026-12-08; owner answers and desktop section added the same day. Nothing has been built.
+Status: written 2026-12-08. MVP built the same day: data builder, GitHub Action and release, Android app (emulator-tested). See README Progress and the app's NOTES.md for what is unverified.
 SQLDelight is approved; the other non-standard dependencies in §9 still need approval.
 
 Facts in this plan were checked on 2026-12-08 against the nflverse GitHub releases API, the nflreadr docs, the
