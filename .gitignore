@@ -11,3 +11,4 @@ wheels/
 data/
 .venv/
 __pycache__/
+dist/
