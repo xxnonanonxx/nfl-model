@@ -89,3 +89,15 @@ play (by snap counts) count as zero, so injuries the model knows about drive par
 6. Projections: game-script share shifts (trailing teams pass more), red-zone shares for TDs, snap-based
    rather than box-score shares for new starters.
 7. ~~App layer~~ done 2026-12-07: Android app in `~/Projects/Android/NFL-Model` (reads `export` output; see its NOTES.md).
+
+## License
+
+- **Code:** MIT, see [LICENSE](LICENSE).
+- **Data is not covered by the MIT license.** Nothing in `data/` is committed. The data comes from
+  [nflverse](https://github.com/nflverse/nflverse-data), and anything built from it keeps nflverse's terms:
+  - Play-by-play, schedules, stats, injuries and rosters: **CC-BY-4.0**. Credit "Data: nflverse".
+  - FTN charting, and participation data from 2023 on: **CC-BY-SA-4.0**. Credit "FTN Data via nflverse".
+    Files built from these must also be released under CC-BY-SA-4.0.
+  - NFL Next Gen Stats (`ngs_*`, and participation data before 2023): owned by the NFL. Personal,
+    non-commercial use only. This repo never republishes it.
+- Release files published by the Stat Guru data build list each file's license in `manifest.json`.
