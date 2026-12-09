@@ -60,3 +60,12 @@ def test_invariants(dbs):
         assert bad == 0
         assert c.execute("SELECT count(*) FROM plays WHERE crush_tier_v>0 AND crush_victim_v IS NULL").fetchone()[0] == 0
         assert c.execute("SELECT count(*) FROM leaders WHERE stat='team_off_epa'").fetchone()[0] == 32
+
+
+def test_team_codes_match_schedule(dbs):
+    for c in dbs.values():
+        teams = {r[0] for r in c.execute("SELECT home_team FROM games UNION SELECT away_team FROM games")}
+        used = {r[0] for r in c.execute("SELECT crush_victim_v FROM plays WHERE crush_victim_v IS NOT NULL "
+                                        "UNION SELECT posteam FROM plays WHERE posteam IS NOT NULL "
+                                        "UNION SELECT team FROM leaders WHERE team IS NOT NULL")}
+        assert used <= teams, used - teams

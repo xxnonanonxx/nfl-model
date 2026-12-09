@@ -64,6 +64,14 @@ def add_play_metrics(pbp: pd.DataFrame, season: int, games: pd.DataFrame) -> pd.
     # An unfinished game (in progress at build time) keeps nflverse's own post-play WP.
     unfinished = res.isna()
 
+    # pbp may use today's team codes (LV for 2017 OAK); use the schedule's codes for that game.
+    sh, sa = p["game_id"].map(g["home_team"]), p["game_id"].map(g["away_team"])
+    for col in ("posteam", "defteam", "td_team"):
+        if col in p:
+            v = p[col]
+            p[col] = v.where(v.isna(), np.where(v == p["home_team"], sh, np.where(v == p["away_team"], sa, v)))
+    p["home_team"], p["away_team"] = sh.fillna(p["home_team"]), sa.fillna(p["away_team"])
+
     p["elapsed"] = elapsed_seconds(p, season)
     p["ot"] = (p["qtr"] >= 5).astype(int)
 
