@@ -1,6 +1,6 @@
 """Build Stat Guru data files: per-season SQLite (gzipped), current.db and manifest.json.
 
-Schema v1. The SQL here is mirrored by the app's SQLDelight .sq files; change both together and bump
+Schema v1 (additive: `defense` table added 2026-12-08; old apps ignore it). The SQL here is mirrored by the app's SQLDelight .sq files; change both together and bump
 SCHEMA_VERSION.
 """
 
@@ -63,6 +63,13 @@ CREATE TABLE leaders (
   rank_no INTEGER NOT NULL, pct REAL NOT NULL
 );
 CREATE INDEX leaders_stat ON leaders(stat, rank_no);
+CREATE TABLE defense (
+  game_id TEXT NOT NULL, play_id INTEGER NOT NULL, player_id TEXT NOT NULL, team TEXT NOT NULL,
+  tkl INTEGER NOT NULL, ast INTEGER NOT NULL, tfl INTEGER NOT NULL, sack REAL NOT NULL, qbhit INTEGER NOT NULL,
+  pd INTEGER NOT NULL, int INTEGER NOT NULL, ff INTEGER NOT NULL, fr INTEGER NOT NULL,
+  PRIMARY KEY (game_id, play_id, player_id)
+);
+CREATE INDEX defense_player ON defense(player_id);
 """
 
 CURRENT_DDL = """
@@ -125,6 +132,56 @@ def _schedule(games: pd.DataFrame) -> pd.DataFrame:
                      "home_moneyline", "away_moneyline"])
 
 
+DEF_CREDITS = {  # column -> (stat, weight)
+    "solo_tackle_1_player_id": ("tkl", 1), "solo_tackle_2_player_id": ("tkl", 1),
+    "tackle_with_assist_1_player_id": ("tkl", 1), "tackle_with_assist_2_player_id": ("tkl", 1),
+    "assist_tackle_1_player_id": ("ast", 1), "assist_tackle_2_player_id": ("ast", 1),
+    "assist_tackle_3_player_id": ("ast", 1), "assist_tackle_4_player_id": ("ast", 1),
+    "tackle_for_loss_1_player_id": ("tfl", 1), "tackle_for_loss_2_player_id": ("tfl", 1),
+    "sack_player_id": ("sack", 1.0), "half_sack_1_player_id": ("sack", 0.5), "half_sack_2_player_id": ("sack", 0.5),
+    "qb_hit_1_player_id": ("qbhit", 1), "qb_hit_2_player_id": ("qbhit", 1),
+    "pass_defense_1_player_id": ("pd", 1), "pass_defense_2_player_id": ("pd", 1),
+    "interception_player_id": ("int", 1),
+    "forced_fumble_player_1_player_id": ("ff", 1), "forced_fumble_player_2_player_id": ("ff", 1),
+    "fumble_recovery_1_player_id": ("fr", 1), "fumble_recovery_2_player_id": ("fr", 1),
+}
+DEF_STATS = ["tkl", "ast", "tfl", "sack", "qbhit", "pd", "int", "ff", "fr"]
+
+
+def defense_credits(p: pd.DataFrame) -> pd.DataFrame:
+    """One row per (scrimmage play, defender) with that defender's credits on the play.
+
+    Only plays where the offense snapped the ball (pass or rush), so special-teams tackles are left out.
+    Fumble recoveries count only when the defense recovered.
+    """
+    scr = p[(p["pass"].fillna(0) == 1) | (p["rush"].fillna(0) == 1)]
+    parts = []
+    for col, (stat, w) in DEF_CREDITS.items():
+        if col not in scr:
+            continue
+        d = scr[["game_id", "play_id", "defteam", col]].dropna(subset=[col, "defteam"])
+        if col.startswith("fumble_recovery"):
+            tcol = col.replace("_player_id", "_team")
+            if tcol in scr:
+                d = d[scr.loc[d.index, tcol] == d["defteam"]]
+        parts.append(pd.DataFrame({"game_id": d["game_id"], "play_id": d["play_id"], "player_id": d[col],
+                                   "team": d["defteam"], "stat": stat, "w": w}))
+    if not parts:
+        return pd.DataFrame(columns=["game_id", "play_id", "player_id", "team", *DEF_STATS])
+    long = pd.concat(parts)
+    wide = (long.pivot_table(index=["game_id", "play_id", "player_id", "team"], columns="stat", values="w",
+                             aggfunc="sum", fill_value=0)
+                .reindex(columns=DEF_STATS, fill_value=0).reset_index())
+    wide.columns.name = None
+    for c in DEF_STATS:
+        wide[c] = wide[c].astype(float) if c == "sack" else wide[c].round().astype(int)
+    wide["play_id"] = wide["play_id"].round().astype(int)
+    # A tackle and an assist on the same play by the same man is one tackle.
+    wide.loc[wide["tkl"] > 0, "ast"] = 0
+    wide["tkl"] = wide["tkl"].clip(upper=1)
+    return wide
+
+
 def build_season(season: int, games_all: pd.DataFrame, people: pd.DataFrame, tmp: Path) -> tuple[Path, dict]:
     pbp = pd.read_parquet(RAW / "pbp" / f"play_by_play_{season}.parquet")
     games = _schedule(games_all[games_all["season"] == season])
@@ -146,7 +203,8 @@ def build_season(season: int, games_all: pd.DataFrame, people: pd.DataFrame, tmp
     drv = _ints(metrics.drives(p), ["drive", "qtr", "start_yl", "plays", "yards"])
     lead = metrics.leaders(p)
 
-    ids = pd.concat([plays[c] for c in ("passer_id", "rusher_id", "receiver_id", "credit_id")]
+    dfn = defense_credits(p)
+    ids = pd.concat([plays[c] for c in ("passer_id", "rusher_id", "receiver_id", "credit_id")] + [dfn["player_id"]]
                     + [lead.loc[~lead["stat"].str.startswith("team"), "entity"]]).dropna().unique()
     pl = pd.DataFrame({"player_id": ids})
     pl = pl.merge(people, on="player_id", how="left")
@@ -154,12 +212,15 @@ def build_season(season: int, games_all: pd.DataFrame, people: pd.DataFrame, tmp
         pbp[["passer_player_id", "passer_player_name"]].set_axis(["player_id", "short"], axis=1),
         pbp[["rusher_player_id", "rusher_player_name"]].set_axis(["player_id", "short"], axis=1),
         pbp[["receiver_player_id", "receiver_player_name"]].set_axis(["player_id", "short"], axis=1),
+        *[pbp[[c, c.replace("_player_id", "_player_name")]].set_axis(["player_id", "short"], axis=1)
+          for c in DEF_CREDITS if c in pbp and c.replace("_player_id", "_player_name") in pbp],
     ]).dropna().drop_duplicates("player_id")
     pl = pl.merge(short, on="player_id", how="left")
     pl["name"] = pl["name"].fillna(pl["short"]).fillna(pl["player_id"])
     team = pd.concat([plays[["passer_id", "posteam"]].set_axis(["player_id", "team"], axis=1),
                       plays[["rusher_id", "posteam"]].set_axis(["player_id", "team"], axis=1),
-                      plays[["receiver_id", "posteam"]].set_axis(["player_id", "team"], axis=1)]).dropna()
+                      plays[["receiver_id", "posteam"]].set_axis(["player_id", "team"], axis=1),
+                      dfn[["player_id", "team"]]]).dropna()
     team = team.groupby("player_id")["team"].agg(lambda s: s.mode().iat[0]).reset_index()
     pl = pl.merge(team, on="player_id", how="left")
 
@@ -169,7 +230,7 @@ def build_season(season: int, games_all: pd.DataFrame, people: pd.DataFrame, tmp
 
     db = tmp / f"season_{season}.db"
     rows = _write(db, SEASON_DDL, {"games": summary, "plays": plays, "drives": drv, "players": pl,
-                                   "leaders": lead})
+                                   "leaders": lead, "defense": dfn})
     return db, rows
 
 
