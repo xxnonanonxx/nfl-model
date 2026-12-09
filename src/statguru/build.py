@@ -45,7 +45,7 @@ CREATE TABLE plays (
   hwp_v REAL NOT NULL, hwpa_v REAL NOT NULL, hwp_p REAL NOT NULL, hwpa_p REAL NOT NULL,
   crush_victim_v TEXT, crush_tier_v INTEGER NOT NULL, crush_victim_p TEXT, crush_tier_p INTEGER NOT NULL,
   cause TEXT NOT NULL, credit_id TEXT, passer_id TEXT, rusher_id TEXT, receiver_id TEXT, cpoe REAL,
-  home_score INTEGER, away_score INTEGER, drive INTEGER, desc TEXT,
+  home_score INTEGER, away_score INTEGER, drive INTEGER, description TEXT,
   PRIMARY KEY (game_id, play_id)
 );
 CREATE INDEX plays_crush_v ON plays(crush_tier_v);
@@ -60,9 +60,9 @@ CREATE TABLE players (
 );
 CREATE TABLE leaders (
   stat TEXT NOT NULL, entity TEXT NOT NULL, team TEXT, n INTEGER NOT NULL, value REAL NOT NULL,
-  rank INTEGER NOT NULL, pct REAL NOT NULL
+  rank_no INTEGER NOT NULL, pct REAL NOT NULL
 );
-CREATE INDEX leaders_stat ON leaders(stat, rank);
+CREATE INDEX leaders_stat ON leaders(stat, rank_no);
 """
 
 CURRENT_DDL = """
@@ -132,7 +132,8 @@ def build_season(season: int, games_all: pd.DataFrame, people: pd.DataFrame, tmp
 
     ren = {"quarter_seconds_remaining": "clock", "passer_player_id": "passer_id",
            "rusher_player_id": "rusher_id", "receiver_player_id": "receiver_id",
-           "total_home_score": "home_score", "total_away_score": "away_score", "fixed_drive": "drive"}
+           "total_home_score": "home_score", "total_away_score": "away_score", "fixed_drive": "drive",
+           "desc": "description"}
     plays = p.drop(columns=list(ren.values()), errors="ignore").rename(columns=ren)
     plays = _ints(plays, ["play_id", "seq", "qtr", "elapsed", "clock", "down", "ydstogo", "yardline_100",
                           "yards_gained", "success", "pass", "rush", "touchdown", "home_score", "away_score",
@@ -162,7 +163,7 @@ def build_season(season: int, games_all: pd.DataFrame, people: pd.DataFrame, tmp
     team = team.groupby("player_id")["team"].agg(lambda s: s.mode().iat[0]).reset_index()
     pl = pl.merge(team, on="player_id", how="left")
 
-    lead = _ints(lead, ["n", "rank"])
+    lead = _ints(lead.rename(columns={"rank": "rank_no"}), ["n", "rank_no"])
     lead["value"] = lead["value"].astype(float).round(6)
     lead["pct"] = lead["pct"].astype(float).round(4)
 
